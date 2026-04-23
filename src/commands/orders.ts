@@ -1,45 +1,29 @@
-import { sdk } from "../lib/sdk";
-import { fetchMarketsAndTokens } from "../lib/markets";
+import { getAccount } from "../lib/sdk";
+import { getApiSdk } from "../lib/api";
 import { formatUsd, formatPrice, printTable } from "../lib/format";
-import { OrderType } from "@gmx-io/sdk/types/orders";
+import { runCommand } from "../lib/error";
 import chalk from "chalk";
 
-function orderTypeLabel(type: OrderType): string {
-  switch (type) {
-    case OrderType.MarketSwap:
-      return "Market Swap";
-    case OrderType.LimitSwap:
-      return "Limit Swap";
-    case OrderType.MarketIncrease:
-      return "Market Increase";
-    case OrderType.LimitIncrease:
-      return "Limit Increase";
-    case OrderType.MarketDecrease:
-      return "Market Decrease";
-    case OrderType.LimitDecrease:
-      return "Take Profit";
-    case OrderType.StopLossDecrease:
-      return "Stop Loss";
-    case OrderType.StopIncrease:
-      return "Stop Increase";
-    case OrderType.Liquidation:
-      return "Liquidation";
-    default:
-      return `Unknown(${type})`;
-  }
-}
+// Order type enum values from GMX
+const ORDER_TYPE_LABELS: Record<number, string> = {
+  0: "Market Swap",
+  1: "Limit Swap",
+  2: "Market Increase",
+  3: "Limit Increase",
+  4: "Market Decrease",
+  5: "Take Profit",
+  6: "Stop Loss",
+  7: "Liquidation",
+  8: "Stop Increase",
+};
 
 async function main() {
+  const account = getAccount();
+  const apiSdk = getApiSdk();
+
   console.log(chalk.bold("\nPending Orders"));
 
-  const { marketsInfoData, tokensData } = await fetchMarketsAndTokens();
-
-  const { ordersInfoData } = await sdk.orders.getOrders({
-    marketsInfoData,
-    tokensData,
-  });
-
-  const orders = Object.values(ordersInfoData);
+  const orders = await apiSdk.fetchOrders({ address: account.address });
 
   if (orders.length === 0) {
     console.log(chalk.dim("  No pending orders\n"));
@@ -53,52 +37,37 @@ async function main() {
     "Side",
     "Size",
     "Trigger Price",
-    "Acceptable Price",
   ];
 
-  const rows = orders.map((order) => {
-    const key = order.key.slice(0, 10) + "...";
-
-    const type = orderTypeLabel(order.orderType);
+  const rows = orders.map((order: any) => {
+    const key = order.key ? order.key.slice(0, 10) + "..." : "N/A";
+    const orderType = ORDER_TYPE_LABELS[order.orderType] ?? `Type(${order.orderType})`;
 
     let market = "N/A";
     let side = "N/A";
     let size = "N/A";
     let triggerPrice = "N/A";
-    let acceptablePrice = "N/A";
 
-    if (!order.isSwap && !order.isTwap) {
-      // Position order
-      const indexSymbol =
-        order.indexToken.symbol === "WETH"
-          ? "ETH"
-          : order.indexToken.symbol;
-      market = `${indexSymbol}/USD`;
-      side = order.isLong ? chalk.green("LONG") : chalk.red("SHORT");
-      size = formatUsd(order.sizeDeltaUsd);
-      if (order.triggerPrice > 0n) {
-        triggerPrice = formatPrice(order.triggerPrice);
-      }
-      acceptablePrice = formatPrice(order.acceptablePrice);
-    } else if (order.isSwap) {
-      market = `${order.initialCollateralToken.symbol} -> ${order.targetCollateralToken.symbol}`;
-      side = "SWAP";
-      size = formatUsd(order.minOutputAmount);
-      if (order.triggerPrice > 0n) {
-        triggerPrice = formatPrice(order.triggerPrice);
-      }
+    if (order.marketAddress) {
+      market = order.indexName || order.marketName || order.marketAddress.slice(0, 10) + "...";
     }
 
-    return [key, type, market, side, size, triggerPrice, acceptablePrice];
+    if (order.isLong !== undefined) {
+      side = order.isLong ? chalk.green("LONG") : chalk.red("SHORT");
+    }
+
+    if (order.sizeDeltaUsd) {
+      size = formatUsd(BigInt(order.sizeDeltaUsd));
+    }
+
+    if (order.triggerPrice && BigInt(order.triggerPrice) > 0n) {
+      triggerPrice = formatPrice(BigInt(order.triggerPrice));
+    }
+
+    return [key, orderType, market, side, size, triggerPrice];
   });
 
   printTable(headers, rows);
-
-  console.log(
-    chalk.dim(
-      "  Use 'npm run cancel -- --key <full_order_key>' to cancel an order\n"
-    )
-  );
 
   // Print full keys for reference
   console.log(chalk.dim("  Full order keys:"));
@@ -108,7 +77,4 @@ async function main() {
   console.log();
 }
 
-main().catch((err) => {
-  console.error(chalk.red("Error:"), err.message || err);
-  process.exit(1);
-});
+runCommand(main);

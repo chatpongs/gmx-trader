@@ -1,18 +1,35 @@
-import { fetchMarketsAndTokens } from "../lib/markets";
+import { getApiSdk } from "../lib/api";
 import { formatUsd, formatPrice, printTable } from "../lib/format";
+import { runCommand } from "../lib/error";
 import chalk from "chalk";
 
 async function main() {
   console.log(chalk.bold("\nGMX Markets Overview (Arbitrum)"));
 
-  const { marketsInfoData, tokensData } = await fetchMarketsAndTokens();
+  const apiSdk = getApiSdk();
 
-  const markets = Object.values(marketsInfoData).filter((m) => !m.isSpotOnly);
+  // Fetch markets and tokens in parallel (both are HTTP calls, no RPC)
+  const [markets, tokens] = await Promise.all([
+    apiSdk.fetchMarketsInfo(),
+    apiSdk.fetchTokensData(),
+  ]);
+
+  // Build token lookup by address
+  const tokenMap = new Map<string, any>();
+  for (const t of tokens) {
+    tokenMap.set(t.address.toLowerCase(), t);
+    if (t.wrappedAddress) {
+      tokenMap.set(t.wrappedAddress.toLowerCase(), t);
+    }
+  }
+
+  // Filter to perpetual markets only
+  const perpMarkets = markets.filter((m: any) => !m.isSpotOnly);
 
   // Sort by total open interest descending
-  markets.sort((a, b) => {
-    const oiA = a.longInterestUsd + a.shortInterestUsd;
-    const oiB = b.longInterestUsd + b.shortInterestUsd;
+  perpMarkets.sort((a: any, b: any) => {
+    const oiA = BigInt(a.longInterestUsd ?? 0n) + BigInt(a.shortInterestUsd ?? 0n);
+    const oiB = BigInt(b.longInterestUsd ?? 0n) + BigInt(b.shortInterestUsd ?? 0n);
     return oiB > oiA ? 1 : oiB < oiA ? -1 : 0;
   });
 
@@ -27,18 +44,18 @@ async function main() {
     "Short Pool",
   ];
 
-  const rows = markets.map((m) => {
-    const indexToken = tokensData[m.indexTokenAddress];
-    const symbol =
-      indexToken?.symbol === "WETH" ? "ETH" : indexToken?.symbol || "???";
+  const rows = perpMarkets.map((m: any) => {
+    // Parse market name: "ETH/USD [WETH-USDC]" -> "ETH/USD"
+    const name = m.name?.split(" [")[0] || "???";
 
-    // Current price from index token
+    // Find index token price
+    const indexToken = tokenMap.get(m.indexTokenAddress?.toLowerCase());
     const price = indexToken?.prices?.minPrice
-      ? formatPrice(indexToken.prices.minPrice)
+      ? formatPrice(BigInt(indexToken.prices.minPrice))
       : "N/A";
 
-    const longOI = m.longInterestUsd;
-    const shortOI = m.shortInterestUsd;
+    const longOI = BigInt(m.longInterestUsd ?? 0n);
+    const shortOI = BigInt(m.shortInterestUsd ?? 0n);
     const totalOI = longOI + shortOI;
 
     // OI ratio
@@ -47,7 +64,6 @@ async function main() {
       const longPct = Number((longOI * 10000n) / totalOI) / 100;
       const shortPct = Number((shortOI * 10000n) / totalOI) / 100;
       const ratioStr = `${longPct.toFixed(0)}/${shortPct.toFixed(0)}`;
-      // Color based on imbalance
       if (longPct > 65) {
         oiRatio = chalk.yellow(ratioStr);
       } else if (shortPct > 65) {
@@ -57,28 +73,28 @@ async function main() {
       }
     }
 
-    // Pool sizes in USD
-    const longToken = tokensData[m.longTokenAddress];
-    const shortToken = tokensData[m.shortTokenAddress];
+    // Pool sizes
+    const longToken = tokenMap.get(m.longTokenAddress?.toLowerCase());
+    const shortToken = tokenMap.get(m.shortTokenAddress?.toLowerCase());
     let longPoolUsd = "N/A";
     let shortPoolUsd = "N/A";
 
     if (longToken?.prices && m.longPoolAmount) {
       const val =
-        (m.longPoolAmount * longToken.prices.minPrice) /
+        (BigInt(m.longPoolAmount) * BigInt(longToken.prices.minPrice)) /
         10n ** BigInt(longToken.decimals);
       longPoolUsd = formatUsd(val, 0);
     }
 
     if (shortToken?.prices && m.shortPoolAmount) {
       const val =
-        (m.shortPoolAmount * shortToken.prices.minPrice) /
+        (BigInt(m.shortPoolAmount) * BigInt(shortToken.prices.minPrice)) /
         10n ** BigInt(shortToken.decimals);
       shortPoolUsd = formatUsd(val, 0);
     }
 
     return [
-      `${symbol}/USD`,
+      name,
       price,
       formatUsd(longOI, 0),
       formatUsd(shortOI, 0),
@@ -93,13 +109,8 @@ async function main() {
 
   console.log(chalk.dim("  Tip: Markets with skewed OI (>65%) may offer"));
   console.log(
-    chalk.dim(
-      "  favorable funding rates for the minority side.\n"
-    )
+    chalk.dim("  favorable funding rates for the minority side.\n")
   );
 }
 
-main().catch((err) => {
-  console.error(chalk.red("Error:"), err.message || err);
-  process.exit(1);
-});
+runCommand(main);

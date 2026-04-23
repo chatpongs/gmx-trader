@@ -79,4 +79,47 @@ export function getPublicClient(): PublicClient {
   return ensureEnv().publicClient;
 }
 
+/**
+ * Retry wrapper with exponential backoff for RPC rate-limit errors.
+ * The SDK's multicall batches can easily hit the public RPC rate limit.
+ */
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  { maxRetries = 3, baseDelay = 5000, label = "RPC call" } = {}
+): Promise<T> {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      const msg = err?.message || err?.details || String(err);
+      const isRateLimit =
+        msg.includes("Rate Limit") ||
+        msg.includes("rate limit") ||
+        msg.includes("429") ||
+        msg.includes("Too Many Requests");
+
+      if (isRateLimit && attempt < maxRetries) {
+        const delay = baseDelay * Math.pow(2, attempt);
+        const chalk = (await import("chalk")).default;
+        console.log(
+          chalk.yellow(
+            `  RPC rate limit hit during ${label}. Retrying in ${(delay / 1000).toFixed(0)}s... (${attempt + 1}/${maxRetries})`
+          )
+        );
+        if (attempt === 0 && !process.env.RPC_URL) {
+          console.log(
+            chalk.dim(
+              "  Tip: Set RPC_URL in .env to a private RPC for faster, unlimited requests."
+            )
+          );
+        }
+        await new Promise((r) => setTimeout(r, delay));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error(`${label} failed after ${maxRetries} retries`);
+}
+
 export { RPC_URL };

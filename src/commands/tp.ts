@@ -5,6 +5,7 @@ import { fetchMarketsAndTokens, resolveMarket } from "../lib/markets";
 import { getDecreasePositionAmounts } from "@gmx-io/sdk/utils/trade";
 import type { PositionInfoLoaded } from "@gmx-io/sdk/types/positions";
 import { formatUsd, formatPrice, parseUsd } from "../lib/format";
+import { runCommand } from "../lib/error";
 import chalk from "chalk";
 
 const argv = yargs(hideBin(process.argv))
@@ -124,7 +125,4 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  console.error(chalk.red("Error:"), err.message || err);
-  process.exit(1);
-});
+runCommand(main);

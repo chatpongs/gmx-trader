@@ -9,6 +9,7 @@ import {
   formatUsd,
   formatPrice,
 } from "../lib/format";
+import { runCommand } from "../lib/error";
 import chalk from "chalk";
 
 const argv = yargs(hideBin(process.argv))
@@ -241,7 +242,4 @@ async function createTpSlOrders(
   console.log();
 }
 
-main().catch((err) => {
-  console.error(chalk.red("Error:"), err.message || err);
-  process.exit(1);
-});
+runCommand(main);

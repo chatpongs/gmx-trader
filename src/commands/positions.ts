@@ -1,5 +1,5 @@
-import { sdk } from "../lib/sdk";
-import { fetchMarketsAndTokens } from "../lib/markets";
+import { getAccount } from "../lib/sdk";
+import { getApiSdk } from "../lib/api";
 import {
   formatUsd,
   formatPrice,
@@ -8,20 +8,18 @@ import {
   colorPnl,
   printTable,
 } from "../lib/format";
+import { runCommand } from "../lib/error";
 import chalk from "chalk";
 
 async function main() {
+  const account = getAccount();
+  const apiSdk = getApiSdk();
+
   console.log(chalk.bold("\nOpen Positions"));
 
-  const { marketsInfoData, tokensData } = await fetchMarketsAndTokens();
-
-  const positionsInfo = await sdk.positions.getPositionsInfo({
-    marketsInfoData,
-    tokensData,
-    showPnlInLeverage: false,
+  const positions = await apiSdk.fetchPositionsInfo({
+    address: account.address,
   });
-
-  const positions = Object.values(positionsInfo);
 
   if (positions.length === 0) {
     console.log(chalk.dim("  No open positions\n"));
@@ -41,26 +39,27 @@ async function main() {
     "PnL %",
   ];
 
-  const rows = positions.map((pos) => {
-    const indexSymbol =
-      pos.indexToken.symbol === "WETH" ? "ETH" : pos.indexToken.symbol;
+  const rows = positions.map((pos: any) => {
+    // Parse market name from "ETH/USD [WETH-USDC]" or use indexName
+    const marketName = pos.indexName || pos.name?.split(" [")[0] || "???";
+
     const side = pos.isLong ? chalk.green("LONG") : chalk.red("SHORT");
 
-    const pnlStr = colorPnl(formatUsd(pos.pnlAfterFees), pos.pnlAfterFees);
-    const pnlPctStr = colorPnl(
-      formatPercentage(pos.pnlAfterFeesPercentage),
-      pos.pnlAfterFeesPercentage
-    );
+    const pnlAfterFees = BigInt(pos.pnlAfterFees ?? pos.pnl ?? 0n);
+    const pnlPct = BigInt(pos.pnlAfterFeesPercentage ?? pos.pnlPercentage ?? 0n);
+
+    const pnlStr = colorPnl(formatUsd(pnlAfterFees), pnlAfterFees);
+    const pnlPctStr = colorPnl(formatPercentage(pnlPct), pnlPct);
 
     return [
-      `${indexSymbol}/USD`,
+      marketName,
       side,
-      formatUsd(pos.sizeInUsd),
-      formatUsd(pos.collateralUsd),
-      formatLeverage(pos.leverage),
-      pos.entryPrice ? formatPrice(pos.entryPrice) : "N/A",
-      formatPrice(pos.markPrice),
-      pos.liquidationPrice ? formatPrice(pos.liquidationPrice) : "N/A",
+      formatUsd(BigInt(pos.sizeInUsd)),
+      formatUsd(BigInt(pos.collateralUsd)),
+      formatLeverage(BigInt(pos.leverage)),
+      pos.entryPrice ? formatPrice(BigInt(pos.entryPrice)) : "N/A",
+      pos.markPrice ? formatPrice(BigInt(pos.markPrice)) : "N/A",
+      pos.liquidationPrice ? formatPrice(BigInt(pos.liquidationPrice)) : "N/A",
       pnlStr,
       pnlPctStr,
     ];
@@ -69,7 +68,4 @@ async function main() {
   printTable(headers, rows);
 }
 
-main().catch((err) => {
-  console.error(chalk.red("Error:"), err.message || err);
-  process.exit(1);
-});
+runCommand(main);

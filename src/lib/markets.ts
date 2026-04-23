@@ -1,4 +1,4 @@
-import { sdk } from "./sdk";
+import { sdk, withRetry } from "./sdk";
 import type { MarketInfo } from "@gmx-io/sdk/types/markets";
 import type { TokenData, TokensData } from "@gmx-io/sdk/types/tokens";
 
@@ -14,7 +14,10 @@ export interface ResolvedMarket {
  * Fetch all markets and tokens from the SDK.
  */
 export async function fetchMarketsAndTokens() {
-  const { marketsInfoData, tokensData } = await sdk.markets.getMarketsInfo();
+  const { marketsInfoData, tokensData } = await withRetry(
+    () => sdk.markets.getMarketsInfo(),
+    { label: "getMarketsInfo" }
+  );
 
   if (!marketsInfoData || !tokensData) {
     throw new Error("Failed to fetch markets info from GMX");
