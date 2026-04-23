@@ -1,0 +1,31 @@
+{
+  "name": "gmx-trader",
+  "version": "1.0.0",
+  "description": "GMX V2 trading CLI on Arbitrum",
+  "private": true,
+  "scripts": {
+    "balance": "tsx src/commands/balance.ts",
+    "positions": "tsx src/commands/positions.ts",
+    "long": "tsx src/commands/long.ts",
+    "short": "tsx src/commands/short.ts",
+    "close": "tsx src/commands/close.ts",
+    "tp": "tsx src/commands/tp.ts",
+    "sl": "tsx src/commands/sl.ts",
+    "orders": "tsx src/commands/orders.ts",
+    "cancel": "tsx src/commands/cancel.ts",
+    "markets": "tsx src/commands/markets.ts"
+  },
+  "dependencies": {
+    "@gmx-io/sdk": "^1.5.0-alpha-10",
+    "chalk": "^4.1.2",
+    "dotenv": "^16.4.7",
+    "viem": "^2.23.2",
+    "yargs": "^17.7.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "@types/yargs": "^17.0.33",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}
