@@ -1,7 +1,7 @@
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
-import { sdk } from "../lib/sdk";
-import { fetchMarketsAndTokens } from "../lib/markets";
+import { sdk, getAccount } from "../lib/sdk";
+import { getApiSdk } from "../lib/api";
 import { runCommand } from "../lib/error";
 import chalk from "chalk";
 
@@ -18,8 +18,8 @@ const argv = yargs(hideBin(process.argv))
     default: false,
     describe: "Cancel all pending orders",
   })
-  .check((argv) => {
-    if (!argv.key && !argv.all) {
+  .check((a) => {
+    if (!a.key && !a.all) {
       throw new Error("Must specify --key <orderKey> or --all");
     }
     return true;
@@ -29,21 +29,16 @@ const argv = yargs(hideBin(process.argv))
 
 async function main() {
   if (argv.all) {
-    // Fetch all orders and cancel them
-    const { marketsInfoData, tokensData } = await fetchMarketsAndTokens();
-    const { ordersInfoData } = await sdk.orders.getOrders({
-      marketsInfoData,
-      tokensData,
-    });
-
-    const orders = Object.values(ordersInfoData);
+    const account = getAccount();
+    const apiSdk = getApiSdk();
+    const orders = await apiSdk.fetchOrders({ address: account.address });
 
     if (orders.length === 0) {
       console.log(chalk.dim("\nNo pending orders to cancel.\n"));
       return;
     }
 
-    const orderKeys = orders.map((o) => o.key);
+    const orderKeys = orders.map((o: any) => o.key).filter(Boolean);
 
     console.log(chalk.bold(`\nCancelling ${orderKeys.length} pending order(s)...`));
     for (const key of orderKeys) {
